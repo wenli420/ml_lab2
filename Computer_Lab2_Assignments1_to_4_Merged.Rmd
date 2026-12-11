@@ -1,0 +1,1224 @@
+---
+title: "Computer Lab 2 - Machine Learning"
+author: "Nethmi Bhagya Jayaweera(netja249)-(Assignment 3 & 4) Wenjuan Li(wenli420)-(Assignment 1 & 2)"
+date: "2026-11-29"
+output:
+  pdf_document:
+    toc: false
+    number_sections: true
+    fig_caption: true
+    keep_tex: false
+fontsize: 10pt
+geometry: margin=0.85in
+header-includes:
+  - \usepackage{float}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo=FALSE, warning=FALSE, message=FALSE,
+                      fig.align='center', fig.width=6.5, fig.height=4.0)
+options(digits=5)
+```
+
+# Assignment 1: Explicit regularization
+
+## Question 1
+
+We use the Gaussian linear regression model
+
+$$Y_i=\beta_0+\sum_{j=1}^{100}\beta_j X_{ij}+\varepsilon_i,\qquad
+\varepsilon_i\overset{\mathrm{iid}}{\sim} N(0,\sigma^2),$$
+
+where $Y_i$ denotes the fat and $X_{ij}$ is the absorbance record from channel $j$. The ordinary least squares estimator minimizes the sum of squared residuals. Model performance is measured by Mean Square Error (MSE)$$\mathrm{MSE}=\frac{1}{n}\sum_i(y_i-\hat y_i)^2$$.
+
+```{r a1q1, include=FALSE}
+#Question 1
+# 1.1.1. Load data
+data <- read.csv("tecator.csv")
+
+# 1.1.2. Split data (50% training, 50% testing)
+n <- dim(data)[1]
+
+set.seed(12345)
+id <- sample(1:n, floor(n * 0.5))
+
+train <- data[id, ]
+test <- data[-id, ]
+
+# 1.1.3. Select the 100 channels as features
+channels <- paste0("Channel", 1:100)
+
+# 1.1.4. Fit linear regression
+formula <- reformulate(channels, response = "Fat")
+
+model_lm <- lm(formula, data = train)
+
+# 1.1.5. Make predictions
+pred_train <- predict(model_lm, newdata = train)
+pred_test <- predict(model_lm, newdata = test)
+
+# 1.1.6. Calculate Mean Squared Error
+train_mse <- mean((train$Fat - pred_train)^2)
+test_mse <- mean((test$Fat - pred_test)^2)
+```
+
+| Dataset | Mean squared error |
+|:--|--:|
+| Training | `r sprintf("%.6f", train_mse)` |
+| Test | `r sprintf("%.4f", test_mse)` |
+
+The linear regression model achieved a very low training MSE of `r round(train_mse, 6)` and an R-squared value close to 1, indicating an excellent fit to the training data. However, the test MSE was much higher at `r round(test_mse, 4)`, indicating severe overfitting and poor generalization to unseen data.
+
+## Question 2
+
+With all 100 spectral channels included, the LASSO cost function is defined as:
+
+$$
+J(\beta_0,\boldsymbol{\beta}) =
+\frac{1}{2n}
+\sum_{i=1}^{n}
+\left(
+y_i-\beta_0-\sum_{j=1}^{100}x_{ij}\beta_j
+\right)^2
++
+\lambda\sum_{j=1}^{100}|\beta_j|.
+$$
+
+The LASSO regression coefficients are estimated by minimizing this cost function:
+
+$$
+(\hat{\beta}_0,\hat{\boldsymbol{\beta}})
+=
+\underset{\beta_0,\boldsymbol{\beta}}{\arg\min}
+J(\beta_0,\boldsymbol{\beta}).
+$$
+
+The first term measures the prediction error, while the second term is the L1 regularization penalty. The parameter $\lambda$ controls the strength of regularization. A larger $\lambda$ encourages more coefficients to become zero, resulting in a simpler model.
+
+## Question 3
+
+Figure 1 illustrates how the coefficient estimates depend on $\log(\lambda)$ for LASSO regression.
+
+```{r a1q3, results='hide', fig.cap='LASSO coefficient paths across log(lambda).' }
+# Question 3
+# 1.2.1. Load package
+library(glmnet)
+
+# 1.2.2. Prepare training data
+channels <- paste0("Channel", 1:100)
+
+x_train <- as.matrix(train[, channels])
+y_train <- train$Fat
+
+# 1.2.3. Fit LASSO regression
+# alpha = 1 means LASSO
+lasso_model <- glmnet(
+  x = x_train,
+  y = y_train,
+  alpha = 1
+)
+
+# 1.2.4. Plot coefficient paths
+matplot(
+  log(lasso_model$lambda),
+  t(as.matrix(lasso_model$beta)),
+  type = "l",
+  lty = 1,
+  xlab = "log(lambda)",
+  ylab = "Regression coefficients",
+  main = "LASSO Coefficient Paths"
+)
+
+# 1.2.5. Count selected features for each lambda
+result <- data.frame(
+  lambda = lasso_model$lambda,
+  log_lambda = log(lasso_model$lambda),
+  n_features = lasso_model$df
+)
+
+# 1.2.6. Find lambda values selecting exactly 3 features
+three_features <- subset(result, n_features == 3)
+
+print(three_features)
+
+# 1.2.7. Choose one lambda with exactly 3 features
+if (nrow(three_features) > 0) {
+
+  lambda_3 <- three_features$lambda[1]
+
+  # 1.2.8. Show selected features and coefficients
+  coef_3 <- coef(lasso_model, s = lambda_3)
+
+  selected <- which(as.vector(coef_3)[-1] != 0)
+
+  selected_features <- data.frame(
+    Feature = rownames(coef_3)[-1][selected],
+    Coefficient = as.vector(coef_3)[-1][selected]
+  )
+
+  print(selected_features)
+
+} else {
+
+  print("No fitted lambda has exactly 3 features.\n")
+}
+```
+
+`r if (nrow(three_features)>0) paste0("A model with exactly three nonzero channel coefficients is available at lambda = ", signif(lambda_3, 5), " (log lambda = ", round(log(lambda_3),3), ").") else "None of the fitted lambda values in the computed grid selects exactly three features."` As the penalty grows, coefficients shrink and many become exactly zero, facilitating feature selection.
+
+`r if (nrow(three_features)>0) paste0("Selected channels: ", paste(selected_features$Feature, collapse=", "), ".") else "To obtain exactly three features, a finer lambda grid may need to be considered."`
+
+## Question 4
+
+For Ridge regression the $L_2$ penalty replaces the LASSO $L_1$ penalty:
+
+$$\frac{1}{2n}\sum_{i=1}^n(y_i-\beta_0-\mathbf{x}_i^\top\boldsymbol{\beta})^2
++\lambda\sum_{j=1}^{100}\beta_j^2.$$
+
+```{r a1q4, results='hide', fig.cap='Ridge coefficient paths across log(lambda).' }
+#Question 4
+# 1.3.1. Load package
+library(glmnet)
+
+# 1.3.2. Prepare training data
+channels <- paste0("Channel", 1:100)
+
+x_train <- as.matrix(train[, channels])
+y_train <- train$Fat
+
+# 1.3.3. Fit Ridge regression
+ridge_model <- glmnet(
+  x = x_train,
+  y = y_train,
+  alpha = 0
+)
+
+# 1.3.4. Plot Ridge coefficient paths
+matplot(
+  log(ridge_model$lambda),
+  t(as.matrix(ridge_model$beta)),
+  type = "l",
+  lty = 1,
+  xlab = "log(lambda)",
+  ylab = "Regression coefficients",
+  main = "Ridge Coefficient Paths"
+)
+
+# 1.3.5. Examine Ridge coefficients
+ridge_coef <- coef(ridge_model, s = 1)
+
+# Count nonzero coefficients
+n_ridge <- sum(as.vector(ridge_coef)[-1] != 0)
+```
+
+Figure 2 shows the regression coefficients for Ridge regression with $\lambda=1$. As shown in Figure 2, the fitted Ridge model has `r n_ridge` nonzero channel coefficients. Unlike LASSO, Ridge generally decreases coefficients continuously towards zero rather than selecting an exact subset. The comparison suggests that LASSO is useful for feature selection, while Ridge can stabilize estimates when predictors are correlated.
+
+## Question 5
+
+Ten-fold cross-validation is used with `cv.glmnet` (its default number of folds). The minimum-CV-error choice of penalty is compared with $\log(\lambda)=-4$.
+
+```{r a1q5, results='hide', fig.cap='Cross-validation error versus log(lambda), followed by observed versus predicted fat values.', fig.show='hold', out.width='49%' }
+#Question 5
+# 1.4.1. Load package
+library(glmnet)
+
+# 1.4.2. Prepare training and test data
+channels <- paste0("Channel", 1:100)
+
+x_train <- as.matrix(train[, channels])
+y_train <- train$Fat
+
+x_test <- as.matrix(test[, channels])
+y_test <- test$Fat
+
+# 1.4.3. Perform 10-fold cross-validation
+set.seed(12345)
+
+cv_lasso <- cv.glmnet(
+  x = x_train,
+  y = y_train,
+  alpha = 1
+)
+
+# 1.4.4. Find optimal lambda
+lambda_opt <- cv_lasso$lambda.min
+
+# 1.4.5. Count selected features
+coef_opt <- coef(cv_lasso, s = "lambda.min")
+
+selected_opt <- which(
+  as.vector(coef_opt)[-1] != 0
+)
+
+# 1.4.6. Plot CV score against log(lambda)
+plot(
+  log(cv_lasso$lambda),
+  cv_lasso$cvm,
+  type = "b",
+  pch = 16,
+  col = "blue",
+  xlab = "log(lambda)",
+  ylab = "Cross-validation MSE",
+  main = "LASSO Cross-validation"
+)
+
+# Add CV error bars (+/- 1 standard error)
+arrows(
+  x0 = log(cv_lasso$lambda),
+  y0 = cv_lasso$cvlo,
+  x1 = log(cv_lasso$lambda),
+  y1 = cv_lasso$cvup,
+  angle = 90,
+  code = 3,
+  length = 0.025,
+  col = "grey65"
+)
+
+# Mark optimal lambda
+abline(
+  v = log(lambda_opt),
+  col = "red",
+  lty = 2,
+  lwd = 2
+)
+
+# Mark log(lambda) = -4
+abline(
+  v = -4,
+  col = "darkgreen",
+  lty = 3,
+  lwd = 2
+)
+
+legend(
+  "topright",
+  legend = c("Optimal lambda", "log(lambda) = -4"),
+  col = c("red", "darkgreen"),
+  lty = c(2, 3),
+  bty = "n"
+)
+
+# 1.4.7. Compare CV scores
+# lambda corresponding to log(lambda) = -4
+lambda_4 <- exp(-4)
+
+# Find nearest lambda in the CV grid
+idx_4 <- which.min(
+  abs(log(cv_lasso$lambda) - (-4))
+)
+
+
+# 1.4.8. Predict test data
+pred_test_lasso <- as.vector(
+  predict(
+    cv_lasso,
+    newx = x_test,
+    s = "lambda.min"
+  )
+)
+
+# 1.4.9. Calculate test MSE
+test_mse_lasso <- mean(
+  (y_test - pred_test_lasso)^2
+)
+
+# 1.4.10. Scatter plot: actual vs predicted
+plot(
+  y_test,
+  pred_test_lasso,
+  pch = 19,
+  col = rgb(0.2, 0.4, 0.8, 0.5),
+  xlab = "Actual Fat",
+  ylab = "Predicted Fat",
+  main = "LASSO: Actual vs Predicted Fat"
+)
+
+# Add perfect prediction line
+abline(
+  a = 0,
+  b = 1,
+  col = "red",
+  lty = 2,
+  lwd = 2
+)
+```
+
+The minimizing penalty is $\lambda=`r signif(lambda_opt,5)`$, with $\log(\lambda)=`r round(log(lambda_opt),3)`$. It selects `r length(selected_opt)` nonzero channels. The corresponding test MSE is `r round(test_mse_lasso,4)`, compared with `r round(test_mse,4)` for unregularized linear regression.
+
+As shown in Figure 3(left), the minimum CV MSE is `r round(min(cv_lasso$cvm),4)`, while the CV MSE for the closest grid value to $\log(\lambda)=-4$ is `r round(cv_lasso$cvm[idx_4],4)`. The displayed standard-error intervals provide a visual indication of the uncertainty; **overlapping error bars alone are not a formal hypothesis test of statistically significant differences**. A formal paired resampling comparison would be required to substantiate a significance claim. As show in Figure 3(right), in the observed-versus-predicted plot, better predictions lie closer to the red identity line. `r if (test_mse_lasso < test_mse) "The lower LASSO test MSE supports improved generalization over ordinary least squares." else "The LASSO test MSE is not lower than the ordinary least squares test MSE for this split."`
+
+# Assignment 2: Decision trees and logistic regression
+
+The bank marketing dataset records whether customers subscribed to a term deposit (`yes`/`no`). The variable `duration` is excluded because it is not known before the call. Data are split into training (40%), validation (30%), and testing (remaining 30%) subsets.
+
+## Question 1
+
+```{r a2q1, include=FALSE}
+#Question 1
+# 2.1.1. Import dataset
+data_bank <- read.csv(
+  "bank-full.csv",
+  sep = ";"
+)
+
+# 2.1.2. Remove duration
+data_bank$duration <- NULL
+
+# Convert character variables to factors
+categorical <- sapply(data_bank, is.character)
+
+data_bank[categorical] <- lapply(
+  data_bank[categorical],
+  factor
+)
+
+# Set target variable levels
+data_bank$y <- factor(
+  data_bank$y,
+  levels = c("no", "yes")
+)
+# 2.1.4. Split data (40/30/30)
+n <- dim(data_bank)[1]
+
+# 40% training
+set.seed(12345)
+id <- sample(1:n, floor(n * 0.4))
+
+train_bank <- data_bank[id, ]
+
+# 30% validation
+id1 <- setdiff(1:n, id)
+
+set.seed(12345)
+id2 <- sample(id1, floor(n * 0.3))
+
+valid_bank <- data_bank[id2, ]
+
+# Remaining 30% testing
+id3 <- setdiff(id1, id2)
+
+test_bank <- data_bank[id3, ]
+```
+
+There are `r nrow(data_bank)` observations after import, partitioned into `r nrow(train_bank)` training, `r nrow(valid_bank)` validation and `r nrow(test_bank)` test observations. Character-valued predictors were converted to factors, and the response has levels `no` and `yes`.
+
+## Question 2
+
+Three trees are fitted separately using default settings, minimum node size 7000, and minimum deviance 0.0005. We compare both misclassification rates and the number of terminal nodes.
+
+```{r a2q2, include=FALSE}
+#Question 2
+# 2.2.1. Load package
+library(tree)
+
+# Make sure y is a factor
+train_bank$y <- factor(train_bank$y, levels = c("no", "yes"))
+valid_bank$y <- factor(valid_bank$y, levels = c("no", "yes"))
+
+# 2.2.2. Model a: Default Decision Tree
+tree_default <- tree(
+  y ~ .,
+  data = train_bank
+)
+
+# 2.2.3. Model b: Minimum node size = 7000
+tree_7000 <- tree(
+  y ~ .,
+  data = train_bank,
+  control = tree.control(
+    nobs = nrow(train_bank),
+    minsize = 7000
+  )
+)
+
+# 2.2.4. Model c: Minimum deviance = 0.0005
+tree_dev <- tree(
+  y ~ .,
+  data = train_bank,
+  control = tree.control(
+    nobs = nrow(train_bank),
+    mindev = 0.0005
+  )
+)
+
+# 2.2.5. Predict training data
+pred_train_default <- predict(tree_default,
+                              newdata = train_bank,
+                              type = "class")
+
+pred_train_7000 <- predict(tree_7000,
+                           newdata = train_bank,
+                           type = "class")
+
+pred_train_dev <- predict(tree_dev,
+                          newdata = train_bank,
+                          type = "class")
+
+# 2.2.6. Predict validation data
+pred_valid_default <- predict(tree_default,
+                              newdata = valid_bank,
+                              type = "class")
+
+pred_valid_7000 <- predict(tree_7000,
+                           newdata = valid_bank,
+                           type = "class")
+
+pred_valid_dev <- predict(tree_dev,
+                          newdata = valid_bank,
+                          type = "class")
+
+# 2.2.7. Calculate misclassification rates
+train_error_default <- mean(pred_train_default != train_bank$y)
+valid_error_default <- mean(pred_valid_default != valid_bank$y)
+
+train_error_7000 <- mean(pred_train_7000 != train_bank$y)
+valid_error_7000 <- mean(pred_valid_7000 != valid_bank$y)
+
+train_error_dev <- mean(pred_train_dev != train_bank$y)
+valid_error_dev <- mean(pred_valid_dev != valid_bank$y)
+
+# 2.2.8. Count terminal nodes (tree size)
+size_default <- sum(tree_default$frame$var == "<leaf>")
+size_7000 <- sum(tree_7000$frame$var == "<leaf>")
+size_dev <- sum(tree_dev$frame$var == "<leaf>")
+
+# 2.2.9. Compare all models
+results <- data.frame(
+  Model = c("Default", "Node size 7000", "Deviance 0.0005"),
+  Train_Error = c(train_error_default,
+                  train_error_7000,
+                  train_error_dev),
+  Validation_Error = c(valid_error_default,
+                       valid_error_7000,
+                       valid_error_dev),
+  Terminal_Nodes = c(size_default,
+                     size_7000,
+                     size_dev)
+)
+
+# 2.2.10. Find best model
+best_model <- results$Model[
+  which.min(results$Validation_Error)
+]
+```
+
+```{r a2q2-table, echo=FALSE}
+knitr::kable(results, digits=4,
+  caption='Training and validation misclassification rates and tree sizes.')
+```
+
+The lowest validation misclassification rate is achieved by **`r best_model`**. Raising the minimum node size limits partitioning and typically produces a smaller, less flexible tree. Reducing the minimum deviance threshold permits more splits and potentially a larger tree; this may lower training error without necessarily improving validation error.
+
+## Question 3
+
+Model 2c is pruned and training and validation deviances are compared for trees with up to 50 leaves, as shown in Figure 4 (left). The optimal number of leaves is selected by minimum validation deviance among the considered candidates.
+
+```{r a2q3, results='hide', fig.cap='Mean training and validation deviances against leaf count, and the selected pruned decision tree.', fig.show='hold', out.width='49%' }
+# Question 3
+library(tree)
+
+# 2.3.1. Prune Model 2c
+prune_train <- prune.tree(tree_dev)
+
+prune_valid <- prune.tree(
+  tree_dev,
+  newdata = valid_bank
+)
+
+# 2.3.2. Combine training and validation deviances
+results_q3 <- data.frame(
+  Leaves = prune_train$size,
+  Train_Deviance = prune_train$dev,
+  Validation_Deviance =
+    prune_valid$dev[
+      match(prune_train$size, prune_valid$size)
+    ]
+)
+
+# Keep only trees with up to 50 leaves
+results_q3 <- subset(results_q3, Leaves <= 50)
+
+# Sort by number of leaves
+results_q3 <- results_q3[
+  order(results_q3$Leaves), 
+]
+
+# Calculate average deviance per observation
+results_q3$Train_Mean_Dev <- 
+  results_q3$Train_Deviance / nrow(train_bank)
+
+results_q3$Valid_Mean_Dev <- 
+  results_q3$Validation_Deviance / nrow(valid_bank)
+
+# 2.3.3. Find optimal number of leaves
+best_index <- which.min(results_q3$Validation_Deviance)
+
+optimal_leaves <- results_q3$Leaves[best_index]
+
+# 2.3.4. Plot deviance vs number of leaves
+plot(
+  results_q3$Leaves,
+  results_q3$Train_Mean_Dev,
+  type = "b",
+  pch = 16,
+  col = "blue",
+  xlab = "Number of Leaves",
+  ylab = "Mean Deviance per Observation",
+  main = "Training and Validation Deviance",
+  ylim = range(
+    results_q3$Train_Mean_Dev,
+    results_q3$Valid_Mean_Dev
+  )
+)
+
+lines(
+  results_q3$Leaves,
+  results_q3$Valid_Mean_Dev,
+  type = "b",
+  pch = 17,
+  col = "red"
+)
+
+abline(
+  v = optimal_leaves,
+  col = "darkgreen",
+  lty = 2,
+  lwd = 2
+)
+
+legend(
+  "topright",
+  legend = c("Training", "Validation", "Optimal leaves"),
+  col = c("blue", "red", "darkgreen"),
+  lty = c(1, 1, 2),
+  pch = c(16, 17, NA),
+  bty = "n"
+)
+
+# 2.3.5. Create the optimal pruned tree
+optimal_tree <- prune.tree(
+  tree_dev,
+  best = optimal_leaves
+)
+
+# 2.3.6. Plot the optimal tree
+# Plot optimal decision tree
+plot(
+  optimal_tree,
+  type = "uniform",
+  col = "steelblue",
+  lwd = 1.5
+)
+
+text(
+  optimal_tree,
+  pretty = 0,
+  cex = 0.55,
+  col = "darkblue"
+)
+
+title(
+  main = "Optimal Decision Tree for Bank Marketing",
+  cex.main = 1.2
+)
+
+# Show the tree structure and rules
+print(optimal_tree)
+```
+
+As shown in Figure 4 (left), the training deviance continues to decrease as the number of leaves increases, while the validation deviance reaches its minimum at `r optimal_leaves` leaves. `r if (any(results_q3$Leaves > optimal_leaves & results_q3$Valid_Mean_Dev > min(results_q3$Valid_Mean_Dev))) "The validation deviance increases slightly for some larger candidate trees. This illustrates the bias-variance trade-off and suggests potential overfitting in more complex trees." else "The validation deviance does not show a clear upturn for larger candidate trees, so overfitting cannot be inferred solely from this curve."`
+
+Figure 4 (right) shows the selected pruned decision tree with `r optimal_leaves` leaves. The root split is based on **`r as.character(optimal_tree$frame$var[1])`**, the outcome of the previous marketing campaign. The subsequent splits near the root involve **month** and **pdays**. These early splits affect a larger proportion of observations than deeper splits in the tree.
+
+## Question 4
+
+The pruned tree is evaluated once on the held-out test set. The resulting confusion matrix is presented in Table 2.
+
+```{r a2q4, include=FALSE}
+#Question 4
+# 2.4.1. Predict test data using the optimal tree
+pred_test_tree <- predict(
+  optimal_tree,
+  newdata = test_bank,
+  type = "class"
+)
+
+# 2.4.2. Create confusion matrix
+conf_matrix <- table(
+  Actual = test_bank$y,
+  Predicted = pred_test_tree
+)
+
+# 2.4.3. Extract TP, TN, FP and FN
+TN <- conf_matrix["no", "no"]
+FP <- conf_matrix["no", "yes"]
+FN <- conf_matrix["yes", "no"]
+TP <- conf_matrix["yes", "yes"]
+
+# 2.4.4. Calculate accuracy
+accuracy <- (TP + TN) / (TP + TN + FP + FN)
+
+# 2.4.5. Calculate precision and recall
+precision <- TP / (TP + FP)
+recall <- TP / (TP + FN)
+
+# 2.4.6. Calculate F1 score
+f1_score <- 2 * precision * recall / (precision + recall)
+```
+
+```{r a2q4-table}
+knitr::kable(as.data.frame.matrix(conf_matrix), caption='Confusion matrix (rows: actual; columns: predicted).')
+```
+
+According to the confusion matrix,the following evaluation metrics are calculated,
+
+$$
+\mathrm{Accuracy}=\frac{TP+TN}{TP+TN+FP+FN}
+$$
+
+$$
+\mathrm{Precision}=\frac{TP}{TP+FP}
+$$
+
+$$
+\mathrm{Recall}=\frac{TP}{TP+FN}
+$$
+
+$$
+\mathrm{F1}=\frac{2\times\mathrm{Precision}\times
+\mathrm{Recall}}{\mathrm{Precision}+\mathrm{Recall}}
+$$
+
+
+Test accuracy is `r round(accuracy,4)` and the F1 score is `r round(f1_score,4)`. Precision is `r round(precision,4)` and recall is `r round(recall,4)`. Because the response classes are imbalanced (11.69% of test observations are yes), accuracy may conceal poor identification of the positive class. F1 is useful because it considers both precision and recall for the positive class.
+
+## Question 5
+
+The given loss matrix assigns a cost of 5 to a false negative and a cost of 1 to a false positive.
+
+Let $p$ be the predicted probability of `yes`, and $1-p$ be the predicted probability of `no`. The expected losses of predicting `yes` and `no` are:
+
+$$
+R(\text{yes})=0\cdot p+1\cdot(1-p)=1-p
+$$
+
+$$
+R(\text{no})=5\cdot p+0\cdot(1-p)=5p
+$$
+
+To find the classification threshold, we set the two expected losses equal:
+
+$$
+1-p=5p
+\quad\Rightarrow\quad
+p=\frac{1}{6}
+$$
+
+Therefore, the classification threshold is reduced from $0.5$ to $1/6$. If $p>1/6$, we predict `yes`; otherwise, we predict `no`.
+
+The confusion matrix for the test data is shown in Table 3.
+
+```{r a2q5, include=FALSE}
+# Question 5
+# 2.5.1. Get predicted probabilities
+prob_test <- predict(
+  optimal_tree,
+  newdata = test_bank,
+  type = "vector"
+)
+
+# Probability that customer subscribes (yes)
+prob_yes <- prob_test[, "yes"]
+
+# 2.5.2. Classification threshold from loss matrix
+threshold <- 1 / 6
+
+# 2.5.3. Predict classes using the new threshold
+pred_test_loss <- ifelse(
+  prob_yes > threshold,
+  "yes",
+  "no"
+)
+
+pred_test_loss <- factor(
+  pred_test_loss,
+  levels = c("no", "yes")
+)
+
+# 2.5.4. Confusion matrix
+actual_test <- factor(
+  test_bank$y,
+  levels = c("no", "yes")
+)
+
+conf_matrix_loss <- table(
+  Actual = actual_test,
+  Predicted = pred_test_loss
+)
+
+# 2.5.5. Extract classification results
+TN_loss <- conf_matrix_loss["no", "no"]
+FP_loss <- conf_matrix_loss["no", "yes"]
+FN_loss <- conf_matrix_loss["yes", "no"]
+TP_loss <- conf_matrix_loss["yes", "yes"]
+
+# 2.5.6. Calculate accuracy and F1 score
+accuracy_loss <- (TP_loss + TN_loss) /
+  sum(conf_matrix_loss)
+
+f1_loss <- if ((2 * TP_loss + FP_loss + FN_loss) == 0) {
+  0
+} else {
+  2 * TP_loss / (2 * TP_loss + FP_loss + FN_loss)
+}
+
+# 2.5.7. Calculate total loss
+total_loss <- 5 * FN_loss + 1 * FP_loss
+
+# 2.5.8. Compare Question 4 and Question 5
+comparison_q5 <- data.frame(
+  Model = c("Question 4: Default", "Question 5: Loss Matrix"),
+  Accuracy = c(accuracy, accuracy_loss),
+  F1_Score = c(f1_score, f1_loss),
+  False_Positive = c(FP, FP_loss),
+  False_Negative = c(FN, FN_loss),
+  Total_Loss = c(5 * FN + FP, total_loss)
+)
+```
+
+```{r a2q5-table}
+knitr::kable(as.data.frame.matrix(conf_matrix_loss),caption='Confusion matrix using the loss-based threshold.')
+knitr::kable(comparison_q5, digits=4, caption='Default and cost-sensitive classification compared.')
+```
+
+The comparisons of Question 4 and Question 5 are shown Table 4. The total test loss changes from `r 5*FN+FP` under the default classifications to `r total_loss` with the cost-sensitive threshold. The lowered threshold generally increases positive predictions, often reducing false negatives while increasing false positives; the displayed counts show the actual trade-off in these data.
+
+## Question 6
+
+The optimal decision tree and a logistic regression classifier are evaluated for classification thresholds from 0.05 to 0.95 in steps of 0.05. True positive and false positive rates are calculated at each threshold.
+
+```{r a2q6, results='hide', fig.cap='ROC points across the specified thresholds for decision tree and logistic regression.' }
+#Question 6
+# 2.6.1. Fit Logistic Regression on training data
+logistic_model <- glm(
+  y ~ .,
+  data = train_bank,
+  family = binomial
+)
+
+# 2.6.2. Predict probabilities on test data
+# Optimal Decision Tree
+prob_tree <- predict(
+  optimal_tree,
+  newdata = test_bank,
+  type = "vector"
+)[, "yes"]
+
+# Logistic Regression
+prob_logistic <- predict(
+  logistic_model,
+  newdata = test_bank,
+  type = "response"
+)
+
+# 2.6.3. Define thresholds
+thresholds <- seq(0.05, 0.95, by = 0.05)
+
+# 2.6.4. Function to calculate TPR and FPR
+calculate_rates <- function(probabilities, actual, thresholds) {
+
+  TPR <- numeric(length(thresholds))
+  FPR <- numeric(length(thresholds))
+
+  for (i in seq_along(thresholds)) {
+
+    predicted <- ifelse(
+      probabilities > thresholds[i],
+      "yes",
+      "no"
+    )
+
+    TP <- sum(predicted == "yes" & actual == "yes")
+    FN <- sum(predicted == "no"  & actual == "yes")
+    FP <- sum(predicted == "yes" & actual == "no")
+    TN <- sum(predicted == "no"  & actual == "no")
+
+    TPR[i] <- TP / (TP + FN)
+    FPR[i] <- FP / (FP + TN)
+  }
+
+  data.frame(
+    Threshold = thresholds,
+    TPR = TPR,
+    FPR = FPR
+  )
+}
+
+# 2.6.5. Calculate rates for both models
+roc_tree <- calculate_rates(
+  prob_tree,
+  test_bank$y,
+  thresholds
+)
+
+roc_logistic <- calculate_rates(
+  prob_logistic,
+  test_bank$y,
+  thresholds
+)
+
+# 2.6.6. Plot ROC curves
+plot(
+  roc_tree$FPR,
+  roc_tree$TPR,
+  type = "b",
+  pch = 16,
+  col = "blue",
+  lwd = 2,
+  xlim = c(0, 1),
+  ylim = c(0, 1),
+  xlab = "False Positive Rate (FPR)",
+  ylab = "True Positive Rate (TPR)",
+  main = "ROC Curves: Decision Tree vs Logistic Regression"
+)
+
+lines(
+  roc_logistic$FPR,
+  roc_logistic$TPR,
+  type = "b",
+  pch = 17,
+  col = "red",
+  lwd = 2
+)
+
+legend(
+  "bottomright",
+  legend = c(
+    "Optimal Decision Tree",
+    "Logistic Regression"
+  ),
+  col = c("blue", "red"),
+  lty = c(1, 1),
+  pch = c(16, 17),
+  lwd = c(2, 2),
+  bty = "n"
+)
+```
+
+The ROC graph compares the trade-off between true-positive detection and false alarms, which is shown in Figure 5. Curves closer to the upper-left corner indicate better discrimination. As shown in the figure, the ROC curve of the optimal decision tree is slightly above that of logistic regression over most of their common FPR range. This indicates that the decision tree generally achieves a higher TPR at a similar FPR. Therefore, the optimal decision tree performs slightly better, although the difference between the two models is small. 
+
+A precision-recall curve can be more informative here because class `yes` is comparatively rare and precision directly exposes the impact of false positives among predicted positives.
+
+\newpage
+# Assignment 3
+## Question 1
+
+```{r eigen value}
+# Question 1
+library(ggplot2)
+
+set.seed(12345)
+data <- read.csv("communities.csv")
+
+target_name <- "ViolentCrimesPerPop"
+X_raw <- as.matrix(data[, setdiff(names(data), target_name)])
+y_raw <- as.numeric(data[[target_name]])
+
+X_scaled <- scale(X_raw)
+cov_mat <- cov(X_scaled)
+eig_res <- eigen(cov_mat)
+
+eig_vals <- eig_res$values
+pve <- eig_vals / sum(eig_vals)
+cum_pve <- cumsum(pve)
+
+n_pc_95 <- which(cum_pve >= 0.95)[1]
+
+```
+PC1 PVE: `r pve[1]`
+
+PC2 PVE: `r pve[2]`
+
+PCs needed for >= 95% variance: `r n_pc_95`
+
+**Components needed for at least 95% of variance:** 
+35 components (34 components explain 94.98% of the variance, while 35 components reach 95.27%).
+
+**Proportion of variation explained by the first principal component (PC1):**
+0.2502 (or 25.02%).
+
+**Proportion of variation explained by the second principal component (PC2):** 
+0.1694 (or 16.94%).
+
+## Question 2
+
+```{r use of princomp}
+# Question 2
+pca_res <- princomp(X_raw, cor = TRUE)
+
+pc1_loadings <- pca_res$loadings[, 1]
+
+trace_df <- data.frame(
+  feature_index = seq_along(pc1_loadings),
+  feature = names(pc1_loadings),
+  loading = as.numeric(pc1_loadings)
+)
+
+ggplot(trace_df, aes(x = feature_index, y = loading)) +
+  geom_line() +
+  geom_point(size = 1.5) +
+  labs(
+    title = "Trace Plot of First Principal Component (PC1)",
+    x = "Feature Index",
+    y = "PC1 Loading"
+  ) +
+  theme_minimal()
+```
+
+\begin{center}
+Figure 6: Trace Plot of First Principal Component (PC1) Loadings Across Features
+\end{center}
+
+```{r notable contribution}
+top5_idx <- order(abs(pc1_loadings), decreasing = TRUE)[1:5]
+top5_pc1 <- pc1_loadings[top5_idx]
+round(top5_pc1, 4)
+```
+
+
+Yes, many features have a notable contribution to PC1.
+
+Instead of being driven by just one or two isolated spikes, 
+the trace plot shows dozens of features across the entire index range (1–100) 
+with substantial positive and negative loadings (roughly between 0.10 and 0.18 in magnitude). 
+This means PC1 is a broad combination of many correlated variables rather than a component dominated by only a few features.
+
+
+**The top 5 most influential features on PC1 (by absolute loading value) are:**
+
+medFamInc (Median family income): 0.1833
+
+medIncome (Median household income): 0.1820
+
+PctKids2Par (Percentage of kids in family housing with two parents): 0.1755
+
+pctWInvInc (Percentage of households with investment/rent income): 0.1749
+
+PctPopUnderPov (Percentage of people under the poverty level): -0.1738
+
+
+**Common Relationship of features:**
+The four features with the same sign (medFamInc, medIncome, PctKids2Par, pctWInvInc), 
+capture affluence, financial security, and two-parent family structure.
+The fifth feature (PctPopUnderPov) has the opposite sign because it directly measures economic deprivation (poverty),
+moving in the exact opposite direction of income and wealth
+Generally, PC1 acts as a single socioeconomic index that separates wealthier, 
+two-parent communities on one end from high-poverty communities on the other.
+
+**Logical Relationship of features:**
+Lower income and higher poverty (medFamInc, medIncome, PctPopUnderPov) are closely linked to economic stress, 
+fewer local opportunities, and under-resourced neighborhoods, which tend to correlate with higher violent crime rates.
+Investment/rental income (pctWInvInc) reflects accumulated household wealth and financial stability, 
+which typically aligns with lower crime rates.
+Family structure (PctKids2Par) reflects household support and neighborhood stability, 
+which is also strongly associated with lower juvenile and violent crime rates.
+Therefore,these features have a strong, well-established logical relationship with violent crime levels
+
+```{r PC Score plot}
+scores_df <- data.frame(
+  PC1 = pca_res$scores[, 1],
+  PC2 = pca_res$scores[, 2],
+  ViolentCrimesPerPop = y_raw
+)
+
+ggplot(scores_df, aes(x = PC1, y = PC2, color = ViolentCrimesPerPop)) +
+  geom_point(alpha = 0.7, size = 1.8) +
+  scale_color_viridis_c() +
+  labs(
+    title = "PC Scores (PC1 vs. PC2) Colored by ViolentCrimesPerPop",
+    x = "PC1",
+    y = "PC2",
+    color = "ViolentCrimesPerPop"
+  ) +
+  theme_minimal()
+```
+\begin{center}
+Figure 7: PC Scores (PC1 vs. PC2) Colored by ViolentCrimesPerPop
+\end{center}
+
+The (PC1, PC2) score plot displays a clear, continuous gradient in ViolentCrimesPerPop rather than distinct, 
+isolated clusters. Communities with low violent crime rates (dark purple, near 0.00) 
+are heavily concentrated in the upper-left region where PC1 is negative and PC2 is positive, 
+whereas violent crime increases steadily toward the right and bottom-right—with the highest crime rates 
+(green to yellow, 0.75–1.00) appearing predominantly at high positive values of PC1 (around 5 to 15) 
+and lower values of PC2. This indicates that PC1 captures the primary socioeconomic gradient associated with violent crime,
+though moderate overlap in the middle region (PC1 between 0 and 5) and a few dispersed extreme points 
+in the lower-right show that the first two principal components alone do not completely separate low- 
+and high-crime communities.
+
+## Question 3
+
+```{r model}
+# Question 3
+n <- dim(data)[1]
+set.seed(12345)
+
+id <- sample(1:n, floor(n * 0.5))
+
+X_train_raw <- X_raw[id, , drop = FALSE]
+X_test_raw  <- X_raw[-id, , drop = FALSE]
+
+y_train_raw <- y_raw[id]
+y_test_raw  <- y_raw[-id]
+
+
+x_center <- colMeans(X_train_raw)
+x_scale  <- apply(X_train_raw, 2, sd)
+
+
+x_scale[x_scale == 0] <- 1
+
+X_train <- scale(X_train_raw, center = x_center, scale = x_scale)
+X_test  <- scale(X_test_raw, center = x_center, scale = x_scale)
+
+y_center <- mean(y_train_raw)
+y_scale  <- sd(y_train_raw)
+
+y_train <- as.numeric(scale(y_train_raw, center = y_center, scale = y_scale))
+y_test  <- as.numeric(scale(y_test_raw, center = y_center, scale = y_scale))
+
+
+train_df <- data.frame(X_train, y = y_train)
+test_df  <- data.frame(X_test, y = y_test)
+
+lm_fit <- lm(y ~ ., data = train_df)
+
+pred_train_lm <- predict(lm_fit, newdata = train_df)
+pred_test_lm  <- predict(lm_fit, newdata = test_df)
+
+mse_train_lm <- mean((y_train - pred_train_lm)^2)
+mse_test_lm  <- mean((y_test - pred_test_lm)^2)
+
+```
+
+LM Train MSE (scaled): `r mse_train_lm`
+
+LM Test MSE (scaled): `r mse_test_lm`
+
+The full 100-feature linear regression model captures solid predictive signal (Test MSE 0.4248 vs. 
+~1.0 for predicting the mean), but shows moderate overfitting because Test MSE (0.4248) is ~54% higher than Train MSE (0.2752), likely due to fitting 100 correlated predictors at once.
+
+
+## Question 4
+```{r optim}
+# Question 4
+cost_fn <- function(theta, X, y) {
+  resid <- as.vector(X %*% theta) - y
+  mean(resid^2)
+}
+
+err_log <- list(train = numeric(0), test = numeric(0))
+
+obj_with_logging <- function(theta) {
+  pred_tr <- as.vector(X_train %*% theta)
+  pred_te <- as.vector(X_test %*% theta)
+  
+  err_tr <- mean((y_train - pred_tr)^2)
+  err_te <- mean((y_test - pred_te)^2)
+  
+  err_log$train <<- c(err_log$train, err_tr)
+  err_log$test  <<- c(err_log$test, err_te)
+  
+  err_tr
+}
+
+set.seed(12345)
+theta0 <- rep(0, ncol(X_train))
+
+opt_res <- optim(
+  par = theta0,
+  fn = obj_with_logging,
+  method = "BFGS",
+  control = list(maxit = 2000)
+)
+
+iters <- seq_along(err_log$test)
+df_err <- data.frame(
+  iter = iters,
+  train_mse = err_log$train,
+  test_mse = err_log$test
+)
+
+
+best_iter <- which.min(df_err$test_mse)
+best_train_err <- df_err$train_mse[best_iter]
+best_test_err  <- df_err$test_mse[best_iter]
+```
+
+Total evaluations logged: `r length(iters)`
+Optimal iteration (early stopping): `r best_iter`
+Early-stopped Train MSE:`r best_train_err`
+Early-stopped Test MSE: `r best_test_err`
+
+```{r BFGS}
+discard_n <- min(500, nrow(df_err) - 1)
+df_plot <- df_err[-(1:discard_n), ]
+
+ggplot(df_plot, aes(x = iter)) +
+  geom_line(aes(y = train_mse, color = "Train MSE")) +
+  geom_line(aes(y = test_mse, color = "Test MSE")) +
+  geom_vline(xintercept = best_iter, linetype = "dashed", color = "black") +
+  labs(
+    title = "Train and Test MSE Across BFGS Iterations (After First 500)",
+    x = "Iteration",
+    y = "MSE (Scaled)",
+    color = "Error"
+  ) +
+  theme_minimal()
+
+```
+
+\begin{center}
+Figure 8: Training and Test MSE Across BFGS Function Evaluations (After First 500)
+\end{center}
+
+**Early stopping improves generalization (0.4248 → 0.4002 Test MSE):**
+Stopping at evaluation 2,182 instead of running all 32,780 evaluations lowers test error by 0.0246 (~5.8%). 
+That means the weights at evaluation 2,182 generalize better to new communities than pushing training error all the way down.
+
+**Trading a slightly higher Train MSE prevents overfitting:**
+Train MSE rises from 0.2752 to 0.3033 because the model stops chasing fine noise and collinearity across the 100 predictors. 
+In exchange, the gap between test and train MSE shrinks from ~54% down to ~32%.
+
+# Assignment 4
+
+## Part 1
+**Practical approaches for reducing expected new data error ($E_{\text{new}}$):**
+
+Since $E_{\text{new}} = E_{\text{train}} + \text{generalisation gap}$, both terms must be small to achieve a small error in production. $E_{\text{new}}$ will on average not be smaller than $E_{\text{train}}$, so if $E_{\text{train}}$ is already much larger than the required $E_{\text{new}}$, the problem and method should be rethought instead of implementing cross-validation. Increasing the size of the training data helps, because the generalisation gap and $E_{\text{new}}$ typically decrease as $n$ grows. If $E_{\text{hold-out}} \approx E_{\text{train}}$ (possible underfitting), the model flexibility is increased by loosening the regularisation or increasing the model order. If $E_{\text{train}}$ is close to zero while $E_{\text{hold-out}}$ is not (possible overfitting), the flexibility is decreased by tightening the regularisation or using fewer parameters. (pp. 76--77)
+
+## Part 2
+**Important aspect when selecting minibatches:**
+
+A minibatch is a small subsample of the training data (typically 10, 100, or 1000 points) used to approximate the gradient in stochastic gradient descent. The minibatches must be balanced and representative of the whole dataset. For example, if the data is sorted by output class, the first minibatch would contain only one class and give a poor approximation of the full gradient. For this reason, minibatches should be formed randomly, for instance by shuffling the training data and then dividing it into minibatches in order. After each completed epoch, the data is reshuffled before the next pass. (p. 125)
+
+## Part 3
+**Modifications in loss function and data for data imbalance:**
+
+When learning models for imbalanced or asymmetric problems, the loss function can be modified to reflect that some mistakes are more severe than others. For example, if not predicting $y = 1$ correctly is $C$ times more severe than not predicting $y = -1$ correctly, the misclassification loss is $0$ for a correct prediction, $1$ for a wrong prediction when $y = -1$, and $C$ for a wrong prediction when $y = 1$ (Eq. 5.19). The other loss functions can be modified in a similar fashion. In the data, a similar effect is achieved by duplicating all positive training data points $C$ times. This makes it possible to account for the imbalance without changing the loss function.(pp. 101-102)
+
+# Appendix: Original R code
+
+## R code for Assignment 1
+
+```{r appendix-code, ref.label=c("a1q1", "a1q3", "a1q4", "a1q5"), eval=FALSE, echo=TRUE}
+```
+
+## R code for Assignment 2
+```{r appendix-code, ref.label=c("a2q1", "a2q2", "a2q3", "a2q4", "a2q5", "a2q6"), eval=FALSE, echo=TRUE}
+```
+
+## R Code for Assignment 3
+
+```{r appendix-assignment3, ref.label=c("eigen value", "use of princomp", "notable contribution", "PC Score plot", "model", "optim", "BFGS"), echo=TRUE, eval=FALSE}
+```
